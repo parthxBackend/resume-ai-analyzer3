@@ -400,45 +400,85 @@ def extract_canonical_skills(text):
 
     return sorted(set(found))
 
+
 def classify_job_description(job_description):
-    sections = {"required": [], "preferred": [], "soft": []}
-    current = None
+    sections = {
+        "required": [],
+        "preferred": [],
+        "soft": []
+    }
 
-    for raw_line in job_description.splitlines():
-        line = raw_line.strip()
-        heading = re.sub(r"^[#*\s]+", "", line).lower().rstrip(":")
-        heading = re.sub(r"[^a-z ]", " ", heading)
-        heading = re.sub(r"\s+", " ", heading).strip()
+    text = str(job_description or "")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
 
-        if not line:
-            continue
-        if any(x in heading for x in (
-            "required technical skills", "required skills",
-            "must have skills", "essential skills"
+    # Remove Markdown heading markers without removing heading text.
+    text = re.sub(r"(?m)^\s*#{1,6}\s*", "", text)
+
+    # Recognize section headings in both multiline and single-line JDs.
+    heading_pattern = re.compile(
+        r"(?i)(?<![a-z0-9])"
+        r"(required(?:\s+technical)?\s+skills?|"
+        r"mandatory\s+skills?|"
+        r"essential\s+skills?|"
+        r"must\s+have(?:\s+skills?)?|"
+        r"preferred(?:\s+technical)?\s+skills?|"
+        r"good\s+to\s+have(?:\s+skills?)?|"
+        r"nice\s+to\s+have(?:\s+skills?)?|"
+        r"desirable\s+skills?|"
+        r"soft\s+skills?|"
+        r"personal\s+skills?|"
+        r"interpersonal\s+skills?|"
+        r"key\s+responsibilities|"
+        r"responsibilities|"
+        r"job\s+overview|"
+        r"education(?:\s+and\s+experience)?|"
+        r"qualifications|"
+        r"about\s+the\s+role)"
+        r"\s*[:\-]?\s*"
+    )
+
+    matches = list(heading_pattern.finditer(text))
+
+    for i, match in enumerate(matches):
+        heading = re.sub(
+            r"\s+", " ", match.group(1).lower()
+        ).strip()
+
+        content_end = (
+            matches[i + 1].start()
+            if i + 1 < len(matches)
+            else len(text)
+        )
+
+        content = text[match.end():content_end].strip()
+
+        if heading.startswith((
+            "required", "mandatory", "essential", "must have"
         )):
-            current = "required"
-            continue
-        if any(x in heading for x in (
-            "preferred technical skills", "preferred skills",
-            "good to have skills", "desirable skills"
+            category = "required"
+
+        elif heading.startswith((
+            "preferred", "good to have",
+            "nice to have", "desirable"
         )):
-            current = "preferred"
-            continue
-        if any(x in heading for x in (
-            "soft skills", "personal skills", "interpersonal skills"
+            category = "preferred"
+
+        elif heading.startswith((
+            "soft", "personal", "interpersonal"
         )):
-            current = "soft"
-            continue
-        if any(heading.startswith(x) for x in (
-            "responsibilities", "key responsibilities", "job overview",
-            "education", "qualifications", "about the role"
-        )):
-            current = None
-            continue
-        if current:
-            sections[current].append(line)
+            category = "soft"
+
+        else:
+            # Responsibilities, education, qualifications,
+            # and job overview are not skill categories.
+            category = None
+
+        if category and content:
+            sections[category].append(content)
 
     return sections
+
+
 
 def _resume_lines(resume_text):
     heading_map = {
